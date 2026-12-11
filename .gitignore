@@ -39,3 +39,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Ground-truth participant photos (private hand images)
+ground-truth/photos/*
+!ground-truth/photos/.gitkeep

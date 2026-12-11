@@ -1,0 +1,11 @@
+person_id,date,measured_by,hand,finger,curve,polish,nail_length,skin_tone,straight_mm_1,straight_mm_2,straight_mm_3,curve_mm_1,curve_mm_2,curve_mm_3,best_tip_size,tip_brand,tip_fit_notes,app_mm,app_mm_repeat,app_method,snap_used,photo_file,consent_photos,notes
+P01,,,left,thumb,,,,,,,,,,,,,,,,,,,,
+P01,,,left,index,,,,,,,,,,,,,,,,,,,,
+P01,,,left,middle,,,,,,,,,,,,,,,,,,,,
+P01,,,left,ring,,,,,,,,,,,,,,,,,,,,
+P01,,,left,pinky,,,,,,,,,,,,,,,,,,,,
+P01,,,right,thumb,,,,,,,,,,,,,,,,,,,,
+P01,,,right,index,,,,,,,,,,,,,,,,,,,,
+P01,,,right,middle,,,,,,,,,,,,,,,,,,,,
+P01,,,right,ring,,,,,,,,,,,,,,,,,,,,
+P01,,,right,pinky,,,,,,,,,,,,,,,,,,,,
