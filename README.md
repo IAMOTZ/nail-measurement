@@ -13,7 +13,14 @@ a tip size for each nail.
 For each nail the user zooms in (pinch / double-tap / pan), taps **Move handles here** to bring
 both calliper handles onto the visible nail, drags them to its edges at the widest point, and can
 fine-tune with ‹ › nudge buttons (1 screen point per tap). Handles stay a fixed size on screen, so
-zooming in makes them more precise. A magnifier shows the area under the active handle. The width is matched to the tip chart in `src/lib/sizing.ts`, plus an
+zooming in makes them more precise. A magnifier shows the area under the active handle.
+
+**Snap to edges** (`src/lib/edges.ts`, `src/lib/snap.ts`): crops a thin strip around the calliper
+line, decodes it in JS (`jpeg-js`), builds a smoothed colour profile along the line, and on each side
+takes the *innermost* strong colour edge measured out from the midpoint. Walking outward from the
+middle of the nail, its own edge comes before the shadowed groove and the skin beyond, so this works
+for pale, natural and dark-polished nails alike. It refuses to move the handles when no clear edge
+is found, and every snap can be undone. The width is matched to the tip chart in `src/lib/sizing.ts`, plus an
 optional curve allowance, and shared as text through the system share sheet.
 
 ## Run
@@ -44,4 +51,7 @@ npx expo run:ios --device    # dev build with the LiDAR module (needs Xcode + Co
 - **Tip chart.** `TIP_CHART` is a generic 0–11 chart in 1 mm steps. Replace it with your brand's chart.
 - **LiDAR module is untested on device.** It was written against ExpoModulesCore / ARKit APIs and
   syntax-checked, but not compiled or run (no Xcode on the dev machine). Verify it on a Pro iPhone first.
+- **Snap-to-edge** is tested on synthetic photos (including JPEG compression), not yet on real
+  nails. Glossy highlight stripes near a nail's edge, or handles placed with the midpoint off the
+  nail, can make it pick the wrong edge — hence Undo.
 - Android has no depth mode yet (ARCore Depth API would be the route).

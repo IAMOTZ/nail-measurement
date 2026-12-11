@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { HandleCanvas, type HandleCanvasRef } from '../components/HandleCanvas';
 import { Button, colors } from '../components/ui';
 import { depthDistanceMm } from '../lib/depth';
 import { cardDistanceMm, cardHomography, type Point } from '../lib/geometry';
+import { snapToNailEdges } from '../lib/snap';
 import { FINGERS, HANDS, useSession, type Finger, type Hand, type NailId } from '../lib/session';
 import { matchTip } from '../lib/sizing';
 
@@ -23,6 +24,15 @@ export default function MeasureScreen() {
         ]
       : [],
   );
+
+  const [snapping, setSnapping] = useState(false);
+  const [snap, setSnap] = useState<{ ok: boolean; text: string; undo?: Point[] } | null>(null);
+
+  /** Any manual change supersedes the last snap message. */
+  const onHandlesChange = (next: Point[]) => {
+    setHandles(next);
+    setSnap(null);
+  };
 
   const H = useMemo(
     () => (shot?.method === 'card' && shot.corners ? cardHomography(shot.corners) : null),
@@ -44,12 +54,35 @@ export default function MeasureScreen() {
   const plausible = widthMm != null && widthMm >= PLAUSIBLE_MM[0] && widthMm <= PLAUSIBLE_MM[1];
   const id = `${hand}-${finger}` as NailId;
 
+  const snapEdges = async () => {
+    setSnapping(true);
+    try {
+      const before = handles;
+      const res = await snapToNailEdges(shot.uri, shot.width, shot.height, before[0], before[1]);
+      if (res.ok) {
+        setHandles([res.a, res.b]);
+        setSnap({ ok: true, text: 'Snapped — check both edges, then save.', undo: before });
+      } else {
+        setSnap({ ok: false, text: res.error });
+      }
+    } catch (e) {
+      setSnap({ ok: false, text: `Snap failed: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setSnapping(false);
+    }
+  };
+
+  const selectFinger = (f: Finger) => {
+    setFinger(f);
+    setSnap(null);
+  };
+
   const save = () => {
     if (widthMm == null) return;
     saveMeasurement(id, { widthMm, method: shot.method, handles: [a, b] });
     // Advance to the next unmeasured nail on this hand.
     const next = FINGERS.find((f) => f !== finger && !measurements[`${hand}-${f}` as NailId]);
-    if (next) setFinger(next);
+    if (next) selectFinger(next);
   };
 
   return (
@@ -72,13 +105,13 @@ export default function MeasureScreen() {
               label={f}
               selected={finger === f}
               done={!!measurements[`${hand}-${f}` as NailId]}
-              onPress={() => setFinger(f)}
+              onPress={() => selectFinger(f)}
             />
           ))}
         </ScrollView>
         <Text style={styles.help}>
-          Zoom in on the {finger} nail, tap “Move handles here”, then set each handle on an edge at the
-          nail’s widest point.
+          Zoom in on the {finger} nail, tap “Move handles here”, drag them roughly onto its edges at the
+          widest point, then tap “Snap to edges”.
         </Text>
       </View>
 
@@ -87,23 +120,38 @@ export default function MeasureScreen() {
         imageWidth={shot.width}
         imageHeight={shot.height}
         handles={handles}
-        onChange={setHandles}
+        onChange={onHandlesChange}
         shape="pair"
         ref={canvas}
       />
 
       <View style={styles.footer}>
         <View style={styles.tools}>
+          <ToolButton label="Move handles here" onPress={() => canvas.current?.gatherHandles()} />
+          <ToolButton label="Snap to edges" busy={snapping} onPress={snapEdges} strong />
+        </View>
+        <View style={styles.tools}>
           <Nudger label="Edge 1" onNudge={(sign) => canvas.current?.nudge(0, sign)} />
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => canvas.current?.gatherHandles()}
-            style={({ pressed }) => [styles.gather, pressed && { opacity: 0.7 }]}
-          >
-            <Text style={styles.gatherText}>Move handles here</Text>
-          </Pressable>
+          <Text style={styles.nudgeHint}>fine-tune</Text>
           <Nudger label="Edge 2" onNudge={(sign) => canvas.current?.nudge(1, sign)} />
         </View>
+        {snap && (
+          <View style={styles.snapRow}>
+            <Text style={[styles.snapText, !snap.ok && { color: colors.warn }]}>{snap.text}</Text>
+            {snap.undo && (
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={() => {
+                  setHandles(snap.undo!);
+                  setSnap(null);
+                }}
+              >
+                <Text style={styles.undo}>Undo</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
         <View style={styles.readout}>
           <Text style={styles.mm}>{widthMm == null ? '—' : `${widthMm.toFixed(1)} mm`}</Text>
           {widthMm != null && plausible && (
@@ -127,6 +175,34 @@ export default function MeasureScreen() {
         </View>
       </View>
     </View>
+  );
+}
+
+function ToolButton({
+  label,
+  onPress,
+  busy,
+  strong,
+}: {
+  label: string;
+  onPress: () => void;
+  busy?: boolean;
+  strong?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ busy }}
+      disabled={busy}
+      onPress={onPress}
+      style={({ pressed }) => [styles.tool, strong && styles.toolStrong, pressed && { opacity: 0.7 }]}
+    >
+      {busy ? (
+        <ActivityIndicator color={strong ? '#fff' : colors.accentDark} />
+      ) : (
+        <Text style={[styles.toolText, strong && { color: '#fff' }]}>{label}</Text>
+      )}
+    </Pressable>
   );
 }
 
@@ -206,8 +282,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   nudgeText: { fontSize: 22, lineHeight: 24, color: colors.accentDark, fontWeight: '600' },
-  gather: { flex: 1, paddingVertical: 9, borderRadius: 10, backgroundColor: '#FFE3EC', alignItems: 'center' },
-  gatherText: { color: colors.accentDark, fontWeight: '700', fontSize: 13 },
+  tool: {
+    flex: 1,
+    minHeight: 38,
+    justifyContent: 'center',
+    borderRadius: 10,
+    backgroundColor: '#FFE3EC',
+    alignItems: 'center',
+  },
+  toolStrong: { backgroundColor: colors.accentDark },
+  toolText: { color: colors.accentDark, fontWeight: '700', fontSize: 13 },
+  nudgeHint: { fontSize: 12, color: colors.muted },
+  snapRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  snapText: { flex: 1, fontSize: 13, color: colors.ok },
+  undo: { fontSize: 14, fontWeight: '700', color: colors.accentDark },
   footer: { padding: 16, gap: 10, backgroundColor: colors.bg },
   readout: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   mm: { fontSize: 28, fontWeight: '800', color: colors.text, fontVariant: ['tabular-nums'] },
